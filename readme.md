@@ -14,14 +14,13 @@ See the [release notes](CHANGELOG.md) for tagged versions.
 | [`01_basic_file_read`](examples/01_basic_file_read/) | Minimal SQE/CQE file read | C | Runnable introductory example |
 | [`02_basic_file_read_cpp`](examples/02_basic_file_read_cpp/) | RAII wrapper around the basic read | C++ | Runnable introductory example |
 | [`03_async_echo_server`](examples/03_async_echo_server/) | Early async-server design exploration | C++20 design | Design material, not an implementation |
-| [`04_coroutine_io`](examples/04_coroutine_io/) | Earlier coroutine runtime | C++20 | Historical source is incomplete and its build fails |
-| [`04a_coroutine_io_cpp23`](examples/04a_coroutine_io_cpp23/) | Correctness-focused coroutine runtime | C++23 | Actively developed and extensively tested |
+| [`04_coroutine_io`](examples/04_coroutine_io/) | Earlier coroutine runtime | C++20 | Tested historical example for studying C++20 |
+| [`04a_coroutine_io_cpp23`](examples/04a_coroutine_io_cpp23/) | Correctness-focused coroutine runtime | C++23 | Preferred coroutine implementation |
 | [`05_execution_cpp26`](examples/05_execution_cpp26/) | Completion-oriented sender/receiver experiment | C++26 | Architectural evaluation complete |
 
-The repository has not yet formally designated one coroutine implementation as
-canonical. The C++23 example currently has the most complete lifecycle,
-cancellation, testing, and behavior documentation. Do not assume fixes or
-guarantees in `04a` also exist in the C++20 predecessor.
+Use the C++23 runtime for new coroutine work. It provides explicit cancellation,
+shutdown, and descriptor-lifetime guarantees. The C++20 example is preserved
+for comparison and includes its own build and test instructions.
 
 ## Suggested reading paths
 

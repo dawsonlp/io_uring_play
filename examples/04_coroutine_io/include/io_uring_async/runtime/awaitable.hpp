@@ -39,8 +39,7 @@ public:
      */
     explicit IoUringAwaitable(IoUringExecutor& executor) noexcept
         : executor_(&executor)
-        , operation_id_(0)
-        , result_(0) {}
+        , operation_id_(0) {}
     
     /**
      * @brief Check if the operation is ready (always false for async ops)
@@ -56,7 +55,7 @@ public:
      * 
      * @param awaiter The coroutine handle of the waiting coroutine
      */
-    void await_suspend(std::coroutine_handle<> awaiter);
+    bool await_suspend(std::coroutine_handle<> awaiter);
     
     /**
      * @brief Called when coroutine resumes
@@ -70,7 +69,6 @@ public:
 protected:
     IoUringExecutor* executor_;  ///< Executor managing this operation
     uint64_t operation_id_;      ///< Unique ID for this operation
-    int result_;                 ///< Raw io_uring result
     
     /**
      * @brief Submit the actual I/O operation to io_uring

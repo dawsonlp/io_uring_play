@@ -1,92 +1,49 @@
-# io_uring_async - C++20 Coroutine-Based io_uring Library
+# Historical C++20 coroutine example
 
-> **Earlier experimental implementation:** This example predates the lifecycle,
-> shutdown, and test guarantees developed in `04a_coroutine_io_cpp23`. Feature and
-> performance statements below have not been revalidated and must not be assumed
-> to apply to the C++23 runtime.
+**Use the [C++23 runtime](../04a_coroutine_io_cpp23/) for new coroutine work.**
+This earlier implementation is kept for readers who want to study lazy C++20
+tasks, a custom result type, and the path from an io_uring completion back to
+a suspended coroutine. The C++23 runtime provides cancellation, controlled
+shutdown, and broader ownership and failure-path coverage.
 
-A modern, educational async I/O library for Linux that combines C++20 coroutines with io_uring.
+## Build and test
 
-## Features
+From this directory on Linux, with GNU Make, a C++20 compiler, and the liburing
+development headers and library installed, run:
 
-- **Native C++20 Coroutines**: Clean async/await syntax
-- **io_uring Integration**: High-performance Linux async I/O
-- **Type-Safe**: Result<T,E> error handling, strong typing
-- **RAII**: Automatic resource management
-- **Zero-Copy**: Support for registered buffers
-- **Batching**: Automatic operation batching for performance
-
-## Requirements
-
-- Linux kernel 6.17+ (5.19+ minimum)
-- GCC 11+ or Clang 14+ with C++20 support
-- liburing library
-
-## Building
-
-```bash
-# Release build
-make
-
-# Debug build
-make debug
-
-# With sanitizers
-make asan  # Address sanitizer
-make ubsan # Undefined behavior sanitizer
-
-# Run tests
+```sh
+make -j4
 make test
-
-# Clean
-make clean
+./examples/echo_server 8080
 ```
 
-## Quick Example
+The server echoes TCP data until the client closes its write side. Ctrl+C or
+SIGTERM terminates the example process. Port zero requests an available port,
+which the server prints after binding.
 
-```cpp
-#include <io_uring_async/io_uring_async.hpp>
+The four tests build from source. They check result and error handling, nested
+task execution, a live ring completion, and the executor with both a full
+submission queue and a loopback echo connection. On a host that denies ring
+creation or lacks the syscall, the two kernel tests print their skip reason.
+A full run reports `4 passed, 0 skipped`.
 
-using namespace io_uring_async;
+To test a different build configuration:
 
-Task<void> handle_client(TcpStream client) {
-    std::array<std::byte, 4096> buffer;
-    
-    while (true) {
-        auto result = co_await client.receive(buffer);
-        if (!result || result.value() == 0) break;
-        
-        co_await client.send(std::span{buffer.data(), result.value()});
-    }
-}
-
-int main() {
-    IoUringExecutor executor;
-    
-    executor.spawn([]() -> Task<void> {
-        auto listener = co_await TcpListener::bind(8080);
-        
-        while (true) {
-            auto client = co_await listener.accept();
-            executor.spawn(handle_client(std::move(client)));
-        }
-    }());
-    
-    executor.run();
-}
+```sh
+make -j4 MODE=debug test
+make -j4 MODE=asan test
+make -j4 MODE=ubsan test
 ```
 
-## Documentation
+## Ownership and shutdown
 
-- [DESIGN.md](DESIGN.md) - High-level architecture
-- [ARCHITECTURE_NOTES.md](ARCHITECTURE_NOTES.md) - Implementation guidance
-- [design_decisions.md](design_decisions.md) - Design rationale
-- [DEVELOPMENT_CHECKLIST.md](DEVELOPMENT_CHECKLIST.md) - Implementation progress
+Drive the executor on one thread and keep it at a stable address after handing
+out references. It owns spawned tasks across suspension. Callers keep descriptors
+and buffers valid until completion. A send or receive can complete with a partial
+byte count. The echo example loops over the remaining bytes on send.
 
-## Status
+Use `run()` to finish pending work, or keep calling `run_once()` while it
+reports work. The executor has no cancellation API. Destroying it with pending
+kernel operations terminates the process to protect live coroutine frames.
 
-🚧 **Under Development** - Following the development checklist
-
-## License
-
-See LICENSE file for details.
+[Echo server source](examples/echo_server.cpp) · [Historical design notes](DESIGN.md)

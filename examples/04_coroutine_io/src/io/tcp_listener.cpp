@@ -23,8 +23,9 @@ Result<TcpListener, Error> TcpListener::bind(
     // Set SO_REUSEADDR to allow quick restarts
     int reuse = 1;
     if (::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse)) < 0) {
+        auto error = Error::from_errno("setsockopt(SO_REUSEADDR)");
         ::close(fd);
-        return Unexpected(Error::from_errno("setsockopt(SO_REUSEADDR)"));
+        return Unexpected(std::move(error));
     }
     
     // Set SO_REUSEPORT for load balancing across threads (if needed)
@@ -39,17 +40,25 @@ Result<TcpListener, Error> TcpListener::bind(
     addr.sin_port = htons(port);
     
     if (::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0) {
+        auto error = Error::from_errno("bind");
         ::close(fd);
-        return Unexpected(Error::from_errno("bind"));
+        return Unexpected(std::move(error));
     }
     
     // Start listening
     if (::listen(fd, backlog) < 0) {
+        auto error = Error::from_errno("listen");
         ::close(fd);
-        return Unexpected(Error::from_errno("listen"));
+        return Unexpected(std::move(error));
     }
     
-    return TcpListener(executor, fd, port);
+    socklen_t length = sizeof(addr);
+    if (::getsockname(fd, reinterpret_cast<sockaddr*>(&addr), &length) < 0) {
+        auto error = Error::from_errno("getsockname");
+        ::close(fd);
+        return Unexpected(std::move(error));
+    }
+    return TcpListener(executor, fd, ntohs(addr.sin_port));
 }
 
 } // namespace io_uring_async

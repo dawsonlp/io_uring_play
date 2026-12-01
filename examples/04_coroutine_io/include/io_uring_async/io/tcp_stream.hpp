@@ -102,7 +102,7 @@ public:
      * @return Awaitable that yields Result<size_t, Error> (bytes sent)
      */
     [[nodiscard]] auto send(std::span<const std::byte> buffer) -> SendAwaitable {
-        return SendAwaitable(*executor_, fd_, buffer);
+        return SendAwaitable(*executor_, fd_, buffer, MSG_NOSIGNAL);
     }
     
     /**

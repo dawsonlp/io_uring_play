@@ -1,300 +1,135 @@
-/**
- * @file executor.hpp
- * @brief IoUringExecutor - Event loop for async I/O operations
- * 
- * The executor is the runtime that manages the event loop, schedules coroutines,
- * submits operations to io_uring, and processes completions to resume coroutines.
- * 
- * This is a single-threaded executor designed for clarity and predictable performance.
- */
-
 #pragma once
 
 #include "../core/io_uring_wrapper.hpp"
 #include "../core/task.hpp"
-#include "../core/result.hpp"
-#include "../core/error.hpp"
-#include <vector>
-#include <queue>
+#include <list>
 #include <unordered_map>
-#include <memory>
-#include <functional>
 
 namespace io_uring_async {
 
-/**
- * @brief IoUringExecutor - Single-threaded async I/O executor
- * 
- * The executor manages the lifecycle of async operations:
- * 1. Tasks are spawned and added to the ready queue
- * 2. The event loop runs, processing ready tasks
- * 3. When tasks await I/O, operations are submitted to io_uring
- * 4. Completions resume waiting tasks
- * 
- * Usage:
- * @code
- * IoUringExecutor executor;
- * executor.spawn(my_async_task());
- * executor.run();  // Blocks until all tasks complete
- * @endcode
- */
+// Single owner thread. Keep the executor at a stable address once tasks refer to it.
 class IoUringExecutor {
 public:
-    /**
-     * @brief Construct an executor
-     * 
-     * @param queue_depth io_uring queue depth (default 256)
-     * @return Result containing executor or error
-     */
-    [[nodiscard]] static Result<IoUringExecutor, Error> create(
-        unsigned queue_depth = 256) noexcept 
-    {
-        auto ring_result = IoUring::create(queue_depth);
-        if (!ring_result) {
-            return Unexpected(ring_result.error());
-        }
-        
-        return IoUringExecutor(std::move(ring_result.value()));
+    static Result<IoUringExecutor, Error> create(unsigned depth = 256) {
+        auto ring = IoUring::create(depth);
+        if (!ring) return Unexpected(ring.error());
+        return IoUringExecutor(std::move(ring.value()));
     }
-    
-    /**
-     * @brief Spawn a task on the executor
-     * 
-     * The task will be started and scheduled for execution.
-     * 
-     * @param task The task to spawn
-     */
+
+    IoUringExecutor(IoUringExecutor&& other) : ring_(other.take_idle_ring()) {}
+
+    ~IoUringExecutor() {
+        // A live SQE can still refer into a coroutine frame. This historical
+        // executor requires its owner to finish driving all submitted I/O.
+        if (!operations_.empty()) std::terminate();
+    }
+
     void spawn(Task<void>&& task) {
-        // Start the task by resuming its coroutine handle
-        // Tasks are lazy, so this initiates execution
-        if (task.valid()) {
-            ready_queue_.push(std::move(task));
-        }
+        if (task.valid()) ready_.push_back(std::move(task));
     }
-    
-    /**
-     * @brief Run the event loop until all tasks complete
-     * 
-     * This processes ready tasks and waits for I/O completions
-     * until there are no more pending operations.
-     * 
-     * @return Result<void, Error>
-     */
-    [[nodiscard]] Result<void, Error> run() {
-        while (!ready_queue_.empty() || !pending_operations_.empty()) {
-            // Process all ready tasks
-            while (!ready_queue_.empty()) {
-                auto task = std::move(ready_queue_.front());
-                ready_queue_.pop();
-                
-                // Resume the task
-                // If it co_awaits an I/O operation, it will be added to pending_operations_
-                // If it completes, it will be destroyed
-                // The task's await_suspend will handle the continuation
-            }
-            
-            // If we have pending I/O operations, wait for completions
-            if (!pending_operations_.empty()) {
-                // Submit any pending operations
-                auto submit_result = ring_.submit();
-                if (!submit_result) {
-                    return Unexpected(submit_result.error());
-                }
-                
-                // Wait for at least one completion
-                io_uring_cqe* cqe;
-                auto wait_result = ring_.wait_cqe(&cqe);
-                if (!wait_result) {
-                    return Unexpected(wait_result.error());
-                }
-                
-                // Process the completion
-                process_completion(cqe);
-                ring_.cqe_seen(cqe);
-                
-                // Check for more completions without blocking
-                while (true) {
-                    io_uring_cqe* peek_cqe;
-                    auto peek_result = ring_.peek_cqe(&peek_cqe);
-                    
-                    if (!peek_result) {
-                        return Unexpected(peek_result.error());
-                    }
-                    
-                    if (!peek_result.value()) {
-                        break;  // No more CQEs available
-                    }
-                    
-                    process_completion(peek_cqe);
-                    ring_.cqe_seen(peek_cqe);
-                }
-            }
+
+    Result<void, Error> run() {
+        while (has_work()) {
+            auto result = drive(true);
+            if (!result) return result;
         }
-        
         return {};
     }
-    
-    /**
-     * @brief Run one iteration of the event loop
-     * 
-     * Processes ready tasks and one batch of I/O completions.
-     * Useful for integrating with other event loops.
-     * 
-     * @return Result<bool, Error> - true if more work remains, false if done
-     */
-    [[nodiscard]] Result<bool, Error> run_once() {
-        // Process ready tasks
-        size_t tasks_processed = 0;
-        const size_t max_tasks = ready_queue_.size();
-        
-        while (!ready_queue_.empty() && tasks_processed < max_tasks) {
-            auto task = std::move(ready_queue_.front());
-            ready_queue_.pop();
-            tasks_processed++;
-            
-            // Task will either complete or suspend waiting for I/O
-        }
-        
-        // Check for I/O completions
-        if (!pending_operations_.empty()) {
-            // Submit pending operations
-            auto submit_result = ring_.submit();
-            if (!submit_result) {
-                return Unexpected(submit_result.error());
-            }
-            
-            // Check for completions (non-blocking)
-            io_uring_cqe* cqe;
-            auto peek_result = ring_.peek_cqe(&cqe);
-            
-            if (!peek_result) {
-                return Unexpected(peek_result.error());
-            }
-            
-            if (peek_result.value()) {
-                // Process available completions
-                do {
-                    process_completion(cqe);
-                    ring_.cqe_seen(cqe);
-                    
-                    peek_result = ring_.peek_cqe(&cqe);
-                    if (!peek_result) {
-                        return Unexpected(peek_result.error());
-                    }
-                } while (peek_result.value());
-            }
-        }
-        
-        // Return true if more work remains
-        bool has_work = !ready_queue_.empty() || !pending_operations_.empty();
-        return has_work;
+
+    Result<bool, Error> run_once() {
+        auto result = drive(false);
+        if (!result) return Unexpected(result.error());
+        return has_work();
     }
-    
-    /**
-     * @brief Get the io_uring wrapper (for advanced usage)
-     */
-    [[nodiscard]] IoUring& ring() noexcept {
-        return ring_;
+
+    IoUring& ring() noexcept { return ring_; }
+    uint64_t allocate_operation_id() noexcept { return next_id_++; }
+
+    void register_operation(uint64_t id, std::coroutine_handle<> continuation) {
+        operations_.emplace(id, Operation{continuation, 0});
     }
-    
-    /**
-     * @brief Register a pending operation
-     * 
-     * Called by awaitables when they submit operations to io_uring.
-     * 
-     * @param operation_id Unique ID for the operation (from io_uring user_data)
-     * @param continuation The coroutine to resume when operation completes
-     */
-    void register_operation(uint64_t operation_id, std::coroutine_handle<> continuation) {
-        pending_operations_[operation_id] = continuation;
-    }
-    
-    /**
-     * @brief Unregister a pending operation
-     * 
-     * @param operation_id The operation ID to remove
-     */
-    void unregister_operation(uint64_t operation_id) {
-        pending_operations_.erase(operation_id);
-    }
-    
+    void unregister_operation(uint64_t id) { operations_.erase(id); }
+    int get_operation_result(uint64_t id) const { return operations_.at(id).result; }
+    void clear_operation_result(uint64_t id) { unregister_operation(id); }
+
 private:
-    /**
-     * @brief Private constructor (use create() factory)
-     */
-    explicit IoUringExecutor(IoUring&& ring) 
-        : ring_(std::move(ring))
-        , next_operation_id_(1) {}
-    
-    /**
-     * @brief Process a completion event
-     * 
-     * Extracts the operation ID, finds the waiting coroutine,
-     * and resumes it with the result.
-     */
-    void process_completion(io_uring_cqe* cqe) {
-        // Get the operation ID from user_data
-        uint64_t operation_id = reinterpret_cast<uint64_t>(io_uring_cqe_get_data(cqe));
-        
-        // Find the waiting coroutine
-        auto it = pending_operations_.find(operation_id);
-        if (it == pending_operations_.end()) {
-            // Operation not found - this shouldn't happen in normal operation
-            return;
+    explicit IoUringExecutor(IoUring ring) : ring_(std::move(ring)) {}
+    IoUring take_idle_ring() {
+        if (has_work()) throw std::logic_error("Cannot move an active executor");
+        return std::move(ring_);
+    }
+    bool has_work() const { return !ready_.empty() || !running_.empty(); }
+
+    Result<void, Error> reap_finished() {
+        for (auto it = running_.begin(); it != running_.end();) {
+            if (!it->done()) {
+                ++it;
+                continue;
+            }
+            auto finished = std::move(*it);
+            it = running_.erase(it);
+            try {
+                finished.await_resume();
+            } catch (const std::exception& error) {
+                return Unexpected(Error::custom(EFAULT, error.what()));
+            } catch (...) {
+                return Unexpected(Error::custom(EFAULT, "Unhandled root task exception"));
+            }
         }
-        
-        // Get the continuation and remove from pending
-        auto continuation = it->second;
-        pending_operations_.erase(it);
-        
-        // Store the result for the awaitable to retrieve
-        // The awaitable's await_resume will read this
-        operation_results_[operation_id] = cqe->res;
-        
-        // Resume the waiting coroutine
-        if (continuation) {
-            continuation.resume();
+        return {};
+    }
+
+    Result<void, Error> drive(bool wait) {
+        // Children spawned by these roots start in the next turn.
+        for (auto count = ready_.size(); count > 0; --count) {
+            running_.splice(running_.end(), ready_, ready_.begin());
+            running_.back().resume();
         }
-    }
-    
-    IoUring ring_;                                          ///< The io_uring instance
-    std::queue<Task<void>> ready_queue_;                   ///< Tasks ready to run
-    std::unordered_map<uint64_t, std::coroutine_handle<>> pending_operations_;  ///< Waiting operations
-    std::unordered_map<uint64_t, int> operation_results_;  ///< Operation results
-    uint64_t next_operation_id_;                           ///< Next operation ID to assign
-    
-public:
-    /**
-     * @brief Allocate a unique operation ID
-     * 
-     * Used by awaitables to identify their operations.
-     */
-    [[nodiscard]] uint64_t allocate_operation_id() noexcept {
-        return next_operation_id_++;
-    }
-    
-    /**
-     * @brief Get the result of a completed operation
-     * 
-     * @param operation_id The operation ID
-     * @return The operation result (bytes transferred or negative errno)
-     */
-    [[nodiscard]] int get_operation_result(uint64_t operation_id) const {
-        auto it = operation_results_.find(operation_id);
-        if (it != operation_results_.end()) {
-            return it->second;
+        auto reaped = reap_finished();
+        if (!reaped) return reaped;
+        if (operations_.empty()) {
+            if (ready_.empty() && !running_.empty())
+                return Unexpected(Error::custom(EDEADLK, "Suspended task has no queued I/O"));
+            return {};
         }
-        return -EINVAL;  // Operation not found
+
+        auto submitted = ring_.submit();
+        if (!submitted) return Unexpected(submitted.error());
+
+        io_uring_cqe* cqe = nullptr;
+        if (wait && ready_.empty()) {
+            auto waited = ring_.wait_cqe(&cqe);
+            if (!waited) return Unexpected(waited.error());
+        }
+        for (;;) {
+            if (!cqe) {
+                auto peek = ring_.peek_cqe(&cqe);
+                if (!peek) return Unexpected(peek.error());
+                if (!peek.value()) break;
+            }
+            auto id = io_uring_cqe_get_data64(cqe);
+            auto result = cqe->res;
+            ring_.cqe_seen(cqe);
+            cqe = nullptr;
+            auto found = operations_.find(id);
+            if (found == operations_.end()) continue;
+            found->second.result = result;
+            auto continuation = found->second.continuation;
+            continuation.resume(); // await_resume can erase the operation.
+        }
+        return reap_finished();
     }
-    
-    /**
-     * @brief Clear the result of an operation
-     * 
-     * @param operation_id The operation ID
-     */
-    void clear_operation_result(uint64_t operation_id) {
-        operation_results_.erase(operation_id);
-    }
+
+    struct Operation {
+        std::coroutine_handle<> continuation;
+        int result;
+    };
+
+    IoUring ring_;
+    std::list<Task<void>> ready_;
+    std::list<Task<void>> running_;
+    std::unordered_map<uint64_t, Operation> operations_;
+    uint64_t next_id_ = 1;
 };
 
 } // namespace io_uring_async

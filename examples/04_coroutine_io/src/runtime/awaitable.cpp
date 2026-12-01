@@ -11,30 +11,22 @@ namespace io_uring_async {
 
 // Base IoUringAwaitable implementation
 template<typename T>
-void IoUringAwaitable<T>::await_suspend(std::coroutine_handle<> awaiter) {
-    // Allocate a unique operation ID
+bool IoUringAwaitable<T>::await_suspend(std::coroutine_handle<> awaiter) {
     operation_id_ = executor_->allocate_operation_id();
-    
-    // Register this operation with the executor
     executor_->register_operation(operation_id_, awaiter);
-    
-    // Submit the operation to io_uring
-    if (!submit_operation()) {
-        // Queue full - this shouldn't happen with proper sizing
-        // For now, we'll proceed anyway and let the executor handle it
-    }
+    if (submit_operation()) return true;
+
+    executor_->unregister_operation(operation_id_);
+    operation_id_ = 0;
+    return false;
 }
 
 template<typename T>
 Result<T, Error> IoUringAwaitable<T>::await_resume() {
-    // Get the operation result from the executor
-    result_ = executor_->get_operation_result(operation_id_);
-    
-    // Clear the result from executor's storage
+    if (operation_id_ == 0) return process_result(-ENOBUFS);
+    const int result = executor_->get_operation_result(operation_id_);
     executor_->clear_operation_result(operation_id_);
-    
-    // Process the result based on operation type
-    return process_result(result_);
+    return process_result(result);
 }
 
 // Explicit template instantiations

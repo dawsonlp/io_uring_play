@@ -1,6 +1,8 @@
 # io_uring_async User Guide
 
-A modern C++20 coroutine-based library for high-performance asynchronous I/O using io_uring.
+This historical design guide includes proposed APIs and performance features. For
+runnable C++20 examples and current limitations, use the [C++20 README](README.md).
+For new coroutine work, use the [preferred C++23 runtime](../04a_coroutine_io_cpp23/).
 
 ## Table of Contents
 

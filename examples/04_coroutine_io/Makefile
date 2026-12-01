@@ -1,174 +1,65 @@
-# io_uring_async Library Makefile
-# C++20 Coroutine-based io_uring Library
-
-# Compiler settings
 CXX := g++
-CXXFLAGS := -std=c++20 -Wall -Wextra -Wpedantic -fcoroutines
-INCLUDES := -I./include
-LDFLAGS := -luring
+MODE ?= release
+CXXFLAGS += -std=c++20 -Wall -Wextra -Wpedantic -MMD -MP
+CPPFLAGS += -Iinclude
+LDLIBS += -luring
+FLAGS_release := -O3 -DNDEBUG
+FLAGS_debug := -g -O0
+FLAGS_asan := -g -O1 -fsanitize=address -fno-omit-frame-pointer
+FLAGS_ubsan := -g -O1 -fsanitize=undefined -fno-sanitize-recover=undefined
+CXXFLAGS += $(FLAGS_$(MODE))
 
-# Build modes
-DEBUG_FLAGS := -g -O0 -DDEBUG_MODE
-RELEASE_FLAGS := -O3 -DNDEBUG -march=native
-ASAN_FLAGS := -g -O1 -fsanitize=address -fno-omit-frame-pointer
-UBSAN_FLAGS := -g -O1 -fsanitize=undefined -fno-omit-frame-pointer
+build := build/$(MODE)
+sources := src/runtime/awaitable.cpp src/io/tcp_listener.cpp
+objects := $(sources:%.cpp=$(build)/%.o)
+library := $(build)/libio_uring_async.a
+server := $(build)/echo_server
+test_names := test_build test_task test_io_uring test_library
+binaries := $(addprefix $(build)/tests/,$(test_names))
 
-# Directories
-SRC_DIR := src
-BUILD_DIR := build
-LIB_DIR := $(BUILD_DIR)/lib
-OBJ_DIR := $(BUILD_DIR)/obj
-EXAMPLE_DIR := examples
-TEST_DIR := tests
+.PHONY: all release debug asan ubsan examples tests test clean valgrind install uninstall help format
+all: examples
+$(MODE): examples
+$(filter-out $(MODE),release debug asan ubsan):
+	$(MAKE) MODE=$@ examples
 
-# Source files  
-RUNTIME_SRCS := $(wildcard $(SRC_DIR)/runtime/*.cpp)
-IO_SRCS := $(wildcard $(SRC_DIR)/io/*.cpp)
-LIB_SRCS := $(RUNTIME_SRCS) $(IO_SRCS)
+examples: $(server)
+	cp $< examples/echo_server
 
-# Ensure we have the awaitable.cpp file
-ifeq ($(wildcard $(SRC_DIR)/runtime/awaitable.cpp),)
-$(warning Warning: awaitable.cpp not found in $(SRC_DIR)/runtime/)
-endif
+$(library): $(objects)
+	$(AR) rcs $@ $^
 
-# Object files
-RUNTIME_OBJS := $(RUNTIME_SRCS:$(SRC_DIR)/%.cpp=$(OBJ_DIR)/%.o)
-IO_OBJS := $(IO_SRCS:$(SRC_DIR)/%.cpp=$(OBJ_DIR)/%.o)
-LIB_OBJS := $(RUNTIME_OBJS) $(IO_OBJS)
+$(build)/%.o: %.cpp
+	@mkdir -p $(@D)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 
-# Library output
-LIBRARY := $(LIB_DIR)/libio_uring_async.a
+$(server): examples/echo_server.cpp $(library)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< $(library) $(LDFLAGS) $(LDLIBS) -o $@
 
-# Example programs
-EXAMPLES := $(EXAMPLE_DIR)/echo_server
-EXAMPLE_OBJS := $(EXAMPLES:=.o)
+$(build)/tests/%: %.cpp $(library)
+	@mkdir -p $(@D)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -UNDEBUG $< $(library) $(LDFLAGS) $(LDLIBS) -o $@
 
-# Test programs
-UNIT_TESTS := $(wildcard $(TEST_DIR)/unit/*.cpp)
-UNIT_TEST_BINS := $(UNIT_TESTS:$(TEST_DIR)/unit/%.cpp=$(BUILD_DIR)/tests/%)
+tests: $(binaries)
+test: $(server) tests
+	@passed=0; skipped=0; for test in $(binaries); do \
+		echo "Running $$test"; "$$test"; status=$$?; \
+		case $$status in 0) passed=$$((passed+1));; 77) skipped=$$((skipped+1));; *) exit $$status;; esac; \
+	done; echo "$$passed passed, $$skipped skipped"
 
-# Default target
-.PHONY: all
-all: release
+-include $(objects:.o=.d) $(server).d $(addsuffix .d,$(binaries))
 
-# Release build
-.PHONY: release
-release: CXXFLAGS += $(RELEASE_FLAGS)
-release: $(LIBRARY) examples
-
-# Debug build
-.PHONY: debug
-debug: CXXFLAGS += $(DEBUG_FLAGS)
-debug: $(LIBRARY) examples
-
-# Address sanitizer build
-.PHONY: asan
-asan: CXXFLAGS += $(ASAN_FLAGS)
-asan: LDFLAGS += -fsanitize=address
-asan: $(LIBRARY) examples
-
-# Undefined behavior sanitizer build
-.PHONY: ubsan
-ubsan: CXXFLAGS += $(UBSAN_FLAGS)
-ubsan: LDFLAGS += -fsanitize=undefined
-ubsan: $(LIBRARY) examples
-
-# Create necessary directories
-$(OBJ_DIR) $(LIB_DIR) $(BUILD_DIR)/tests:
-	@mkdir -p $@
-	@mkdir -p $(OBJ_DIR)/runtime $(OBJ_DIR)/io
-
-# Build library
-$(LIBRARY): $(LIB_OBJS) | $(LIB_DIR)
-	@echo "Creating library: $@"
-	ar rcs $@ $^
-
-# Compile source files
-$(OBJ_DIR)/%.o: $(SRC_DIR)/%.cpp | $(OBJ_DIR)
-	@echo "Compiling: $<"
-	$(CXX) $(CXXFLAGS) $(INCLUDES) -c $< -o $@
-
-# Build examples
-.PHONY: examples
-examples: $(EXAMPLES)
-
-$(EXAMPLE_DIR)/%: $(EXAMPLE_DIR)/%.cpp $(LIBRARY)
-	@echo "Building example: $@"
-	$(CXX) $(CXXFLAGS) $(INCLUDES) $< -L$(LIB_DIR) -lio_uring_async $(LDFLAGS) -o $@
-
-# Build unit tests
-.PHONY: tests
-tests: $(UNIT_TEST_BINS)
-
-$(BUILD_DIR)/tests/%: $(TEST_DIR)/unit/%.cpp $(LIBRARY) | $(BUILD_DIR)/tests
-	@echo "Building test: $@"
-	$(CXX) $(CXXFLAGS) $(INCLUDES) $< -L$(LIB_DIR) -lio_uring_async $(LDFLAGS) -o $@
-
-# Run tests
-.PHONY: test
-test: tests
-	@echo "Running unit tests..."
-	@for test in $(UNIT_TEST_BINS); do \
-		echo "Running $$test..."; \
-		$$test || exit 1; \
-	done
-	@echo "All tests passed!"
-
-# Run with Valgrind
-.PHONY: valgrind
-valgrind: debug examples
-	@echo "Running echo_server with Valgrind..."
-	valgrind --leak-check=full --show-leak-kinds=all --track-origins=yes \
-		--verbose --log-file=valgrind.log $(EXAMPLE_DIR)/echo_server
-
-# Clean build artifacts
-.PHONY: clean
 clean:
-	@echo "Cleaning build artifacts..."
-	rm -rf $(BUILD_DIR)
-	rm -f $(EXAMPLES)
-	rm -f $(EXAMPLE_OBJS)
-	rm -f valgrind.log *.valgrind *.log
-
-# Install library (optional)
-.PHONY: install
+	$(RM) -r build examples/echo_server valgrind.log
+valgrind: debug
+	valgrind --leak-check=full --log-file=valgrind.log examples/echo_server
 install: release
-	@echo "Installing library..."
-	@mkdir -p /usr/local/include/io_uring_async
-	@cp -r include/io_uring_async/* /usr/local/include/io_uring_async/
-	@cp $(LIBRARY) /usr/local/lib/
-	@echo "Installation complete!"
-
-# Uninstall library
-.PHONY: uninstall
+	install -d /usr/local/include/io_uring_async /usr/local/lib
+	cp -r include/io_uring_async/. /usr/local/include/io_uring_async/
+	install -m 644 build/release/libio_uring_async.a /usr/local/lib/
 uninstall:
-	@echo "Uninstalling library..."
-	@rm -rf /usr/local/include/io_uring_async
-	@rm -f /usr/local/lib/libio_uring_async.a
-	@echo "Uninstallation complete!"
-
-# Help target
-.PHONY: help
+	$(RM) -r /usr/local/include/io_uring_async /usr/local/lib/libio_uring_async.a
 help:
-	@echo "Available targets:"
-	@echo "  all       - Build library and examples (release mode)"
-	@echo "  release   - Build with optimizations"
-	@echo "  debug     - Build with debug symbols"
-	@echo "  asan      - Build with AddressSanitizer"
-	@echo "  ubsan     - Build with UndefinedBehaviorSanitizer"
-	@echo "  examples  - Build example programs"
-	@echo "  tests     - Build unit tests"
-	@echo "  test      - Run unit tests"
-	@echo "  valgrind  - Run with Valgrind memory checker"
-	@echo "  clean     - Remove build artifacts"
-	@echo "  install   - Install library to /usr/local"
-	@echo "  uninstall - Remove installed library"
-	@echo "  help      - Show this help message"
-
-.PHONY: format
+	@echo "Build with make [release|debug|asan|ubsan]. Run make [MODE=...] test."
 format:
-	@echo "Formatting code with clang-format..."
-	find include src examples tests -name "*.hpp" -o -name "*.cpp" | xargs clang-format -i
-
-# Phony targets don't correspond to actual files
-.PHONY: all release debug asan ubsan examples tests test clean install uninstall help format valgrind
+	clang-format -i $$(find include src examples -name '*.cpp' -o -name '*.hpp') $(addsuffix .cpp,$(test_names))

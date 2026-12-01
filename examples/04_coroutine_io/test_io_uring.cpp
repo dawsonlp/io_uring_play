@@ -1,39 +1,23 @@
-/**
- * @file test_io_uring.cpp
- * @brief Test io_uring wrapper compilation and basic functionality
- */
-
-#include "include/io_uring_async/core/io_uring_wrapper.hpp"
-#include "include/io_uring_async/core/result.hpp"
-#include "include/io_uring_async/core/error.hpp"
-#include <iostream>
+#include "io_uring_async/core/io_uring_wrapper.hpp"
+#include "tests/kernel_gate.hpp"
+#include <array>
+#include <cassert>
 
 using namespace io_uring_async;
 
 int main() {
-    std::cout << "Testing IoUring wrapper...\n";
-    
-    // Test creating an io_uring instance
-    auto ring_result = IoUring::create(32);
-    
-    if (!ring_result) {
-        std::cerr << "Failed to create io_uring: " 
-                  << ring_result.error().what() << "\n";
-        std::cerr << "Note: This may fail if kernel doesn't support io_uring\n";
-        return 0;  // Not a test failure, just unsupported
-    }
-    
-    std::cout << "Successfully created io_uring\n";
-    
-    auto ring = std::move(ring_result.value());
-    std::cout << "Ring is initialized: " << ring.is_initialized() << "\n";
-    
-    // Test move semantics
-    auto ring2 = std::move(ring);
-    std::cout << "Moved ring to ring2\n";
-    std::cout << "Original ring is initialized: " << ring.is_initialized() << "\n";
-    std::cout << "New ring2 is initialized: " << ring2.is_initialized() << "\n";
-    
-    std::cout << "IoUring wrapper test passed!\n";
-    return 0;
+    auto created = IoUring::create(2);
+    if (!created) return ring_setup_failure(created.error());
+    auto ring = std::move(created.value());
+    assert(!created.value().is_initialized() && ring.is_initialized());
+
+    std::array<std::byte, 1> buffer{};
+    constexpr uint64_t id = 0x1234567800000001;
+    assert(ring.prep_read(-1, buffer, 0, id));
+    assert(ring.submit().value() == 1);
+    io_uring_cqe* cqe = nullptr;
+    assert(ring.wait_cqe(&cqe));
+    assert(io_uring_cqe_get_data64(cqe) == id && cqe->res == -EBADF);
+    ring.cqe_seen(cqe);
+    assert(!ring.peek_cqe(&cqe).value());
 }

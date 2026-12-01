@@ -359,7 +359,7 @@ complete.
 
 - [ ] Designate the C++23 implementation as canonical, or port all correctness fixes
       and tests back to the C++20 implementation.
-- [ ] If C++20 remains historical, label it clearly and prevent users from mistaking
+- [x] If C++20 remains historical, label it clearly and prevent users from mistaking
       it for the maintained implementation.
 - [x] Update feature claims so zero-copy, batching, concurrency, cancellation, and
       performance are described as implemented only when verified.
