@@ -1,5 +1,13 @@
 # Release history
 
+## 0.1.1 — 2026-11-30
+
+- Restored the missing headers in the historical C++20 example. Its executor now starts spawned tasks, keeps them alive across I/O, and resumes them when completions arrive.
+- Fixed the C++20 echo server to handle partial sends. Two simultaneous loopback clients received their complete payloads and observed EOF.
+- Replaced the prebuilt C++20 test binaries with four tests built from source. All four passed with zero skips in release, debug, AddressSanitizer, and UndefinedBehaviorSanitizer builds with live io_uring.
+
+The C++20 example is available for comparison. The [C++23 runtime](examples/04a_coroutine_io_cpp23/) remains the preferred implementation for new coroutine work.
+
 ## 0.1.0 — 2026-11-30
 
 First tagged source release of the io_uring learning project.
