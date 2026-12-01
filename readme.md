@@ -1,9 +1,11 @@
 # io_uring Learning Project
 
 This repository explores Linux `io_uring` through progressively larger examples,
-from one file read in C to a tested C++23 coroutine runtime. It is an educational
-project, not a production library or a source of benchmark-backed performance
-claims.
+from one file read in C to tested C++23 coroutine and C++26 sender implementations.
+The [architectural evaluation](examples/05_execution_cpp26/ARCHITECTURAL_EVALUATION.md)
+records the ownership tradeoffs and measurements from a bounded loopback workload.
+
+See the [release notes](CHANGELOG.md) for tagged versions.
 
 ## Choose an example
 
@@ -12,8 +14,9 @@ claims.
 | [`01_basic_file_read`](examples/01_basic_file_read/) | Minimal SQE/CQE file read | C | Runnable introductory example |
 | [`02_basic_file_read_cpp`](examples/02_basic_file_read_cpp/) | RAII wrapper around the basic read | C++ | Runnable introductory example |
 | [`03_async_echo_server`](examples/03_async_echo_server/) | Early async-server design exploration | C++20 design | Design material, not an implementation |
-| [`04_coroutine_io`](examples/04_coroutine_io/) | Earlier coroutine runtime | C++20 | Experimental predecessor with different guarantees |
+| [`04_coroutine_io`](examples/04_coroutine_io/) | Earlier coroutine runtime | C++20 | Historical source is incomplete and its build fails |
 | [`04a_coroutine_io_cpp23`](examples/04a_coroutine_io_cpp23/) | Correctness-focused coroutine runtime | C++23 | Actively developed and extensively tested |
+| [`05_execution_cpp26`](examples/05_execution_cpp26/) | Completion-oriented sender/receiver experiment | C++26 | Architectural evaluation complete |
 
 The repository has not yet formally designated one coroutine implementation as
 canonical. The C++23 example currently has the most complete lifecycle,
@@ -42,8 +45,8 @@ implemented or verified.
 
 ## Requirements
 
-All runnable examples require Linux, GNU Make, and the `liburing` development
-headers and library. Language requirements vary by example:
+The runnable examples use Linux and the `liburing` development headers and library.
+Examples through `04a` use GNU Make. Example `05` uses Meson and Ninja.
 
 | Examples | Compiler requirement |
 | --- | --- |
@@ -51,6 +54,7 @@ headers and library. Language requirements vary by example:
 | `02_basic_file_read_cpp` | C++23-capable C++ compiler |
 | `04_coroutine_io` | C++20-capable C++ compiler with coroutine support |
 | `04a_coroutine_io_cpp23` | C++23-capable C++ compiler with `std::expected` and `std::print` |
+| `05_execution_cpp26` | C++26 mode with the pinned NVIDIA `stdexec` dependency |
 
 The C++23 build uses `-std=c++23`. Its most recently verified development
 environment used GCC 15.2.0, `liburing` 2.15, and Linux 7.0.0; these are verified

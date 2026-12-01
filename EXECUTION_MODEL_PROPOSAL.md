@@ -1,7 +1,7 @@
 # Proposal: C++26 Completion-Oriented Execution
 
 **Repository:** `dawsonlp/io_uring_play`  
-**Status:** Initial continuation and file-read prototypes verified; ownership and composition evaluation pending\
+**Status:** Phase 7 complete. Adapt sender composition selectively and retain immediate submission by default.\
 **Experiment:** `examples/05_execution_cpp26/`  
 **Date:** 2026-11-20
 
@@ -121,11 +121,15 @@ Drive both CQE arrival orders for stop races, including a successful target comp
 
 **Exit:** No known unsupported lifetime claim; critical state transitions covered by tests.
 
+Phase 3 completed on 2026-11-28. The [experiment README](examples/05_execution_cpp26/README.md#single-shot-read-contract) records the ownership contract, failure behavior, and Linux verification.
+
 ### Phase 4 — Composition
 
 Compare two dependent reads and a bounded pair of concurrent reads against C++23 using equivalent buffer and cancellation contracts. Exercise both sender composition and sequential coroutine syntax over the same I/O sender. Record caller ownership obligations, allocations, scheduler hops and the code needed to propagate failure and stop. Identify any stronger guarantees separately so the comparison accounts for their implementation cost.
 
 **Exit:** Record whether sender/receiver composition makes either workload simpler while preserving observable outcomes and lifetimes. Use that evidence to decide whether to continue to TCP and streaming.
+
+Phase 4 completed on 2026-11-28. The [composition comparison](examples/05_execution_cpp26/COMPOSITION.md) records verified outcomes, allocation counts, ring topology, and the decision to proceed to bounded TCP echo.
 
 ### Phase 5 — Network and streaming
 
@@ -133,17 +137,23 @@ Implement a minimal concurrent TCP echo path with accept, receive, send, partial
 
 **Exit:** Comparable workload and explicit resource controls; still no premature HTTP/TLS framework.
 
+Phase 5 completed on 2026-11-28. The [network experiment](examples/05_execution_cpp26/NETWORK.md) records the shared-ring design, concurrent C++23 comparison, bounded streaming behavior, and verification.
+
 ### Phase 6 — Optional advanced kernel capabilities
 
 Only after correctness is established, consider multishot accept/receive, provided buffer rings, registered resources, batching, and zero-copy facilities. Probe actual runtime support and avoid equating registered buffers or provided buffers with guaranteed zero-copy execution.
 
 **Exit:** Each optional feature has measured benefits or a documented reason to defer.
 
+Phase 6 completed on 2026-11-28. The [kernel capability results](examples/05_execution_cpp26/KERNEL_CAPABILITIES.md) record the measurements, deferral decisions, and the choice to compare opportunistic batching in Phase 7.
+
 ### Phase 7 — Architectural evaluation
 
 Compare direct `liburing`, `04a_coroutine_io_cpp23`, and the C++26 sender/receiver experiment for correctness, expressive economy, ownership guarantees, code complexity, CPU/allocations, latency and throughput under equivalent workloads.
 
 **Exit:** Written decision: adopt, adapt, combine, or reject the proposed model, with evidence and limitations.
+
+Phase 7 completed on 2026-11-29. The [architectural decision and measurements](examples/05_execution_cpp26/ARCHITECTURAL_EVALUATION.md) compare direct liburing, C++23 coroutines, and two C++26 submission policies on equivalent workloads.
 
 ## Initial deliverables
 

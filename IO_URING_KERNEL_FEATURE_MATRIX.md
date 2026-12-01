@@ -80,10 +80,12 @@ This mapping describes the actively developed C++23 runtime in
 | CQE consumption | `io_uring_cqe_seen()` and `io_uring_cqe_get_data()` | Stable `OperationState` routing | Core completion protocol. |
 | Eventfd wakeup | Linux `eventfd()` plus `IORING_OP_READ` on the eventfd | Cross-thread `request_stop()` wake path | Used for a stop request; the eventfd itself is a Linux primitive, not an `IORING_REGISTER_EVENTFD` registration. |
 
-The project does not currently use multishot operations, provided buffers,
+The C++23 runtime does not currently use multishot operations, provided buffers,
 buffer rings, registered files or buffers, SQPOLL, `SINGLE_ISSUER`,
 `COOP_TASKRUN`, `DEFER_TASKRUN`, minimum-timeout waits, zero-copy send/receive,
 ring resizing, cBPF filtering, or `io_uring_register_query()`.
+
+The separate C++26 experiment now has live probes for multishot accept and receive, provided buffer rings, registered files and buffers, batching, and zero-copy send. The results distinguish successful transfers from advertised opcodes and observed copying. [Phase 6 kernel capability results](examples/05_execution_cpp26/KERNEL_CAPABILITIES.md)
 
 ## How to interpret the matrix
 
