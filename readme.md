@@ -87,6 +87,8 @@ skips while continuing to run its kernel-independent unit suite.
 
 ## Repository-level documents
 
+- [A minimal kernel for direct I/O and transferable memory](MINIMAL_KERNEL_IO_PROPOSAL.md)
+  derives a clean-slate kernel and service interface from the file and TCP workloads.
 - [`requirements.md`](requirements.md) is the original requirements brief for
   the first basic example. It is historical context, not a current support
   policy for every directory.
